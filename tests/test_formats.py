@@ -4481,13 +4481,35 @@ def test_get_duration_patterns_unknown_locale_returns_none():
     assert result is None
 
 
-def test_get_plural_form_values():
-    from great_tables._formats import _get_plural_form
+@pytest.mark.parametrize(
+    "locale, minutes",
+    [
+        ("pl", ["0 minut", "1 minuta", "3 minuty", "5 minut", "22 minuty"]),
+        ("ru", ["0 минут", "1 минута", "3 минуты", "5 минут", "22 минуты"]),
+        ("cs", ["0 minut", "1 minuta", "3 minuty", "5 minut", "22 minut"]),
+        # Zero is singular
+        ("fr", ["0 minute", "1 minute", "3 minutes", "5 minutes", "22 minutes"]),
+        ("de-AT", ["0 Minuten", "1 Minute", "3 Minuten", "5 Minuten", "22 Minuten"]),
+    ],
+)
+def test_fmt_duration_wide_uses_the_plural_forms_of_the_locale(locale: str, minutes: list[str]):
+    res = vals.fmt_duration(
+        [0, 1, 3, 5, 22],
+        input_units="minutes",
+        output_units="minutes",
+        duration_style="wide",
+        locale=locale,
+    )
 
-    assert _get_plural_form(0) == "zero"
-    assert _get_plural_form(1) == "one"
-    assert _get_plural_form(2) == "two"
-    assert _get_plural_form(5) == "other"
+    assert [x.replace("\xa0", " ") for x in res] == minutes
+
+
+def test_fmt_duration_wide_every_locale():
+    from great_tables._formats import _get_locales_list
+
+    for locale in _get_locales_list():
+        res = vals.fmt_duration([5], input_units="minutes", duration_style="wide", locale=locale)
+        assert res[0]
 
 
 def test_fmt_duration_invalid_trim_zero_units_raises():
@@ -5401,6 +5423,28 @@ def test_fmt_fraction_fixed_no_simplify():
     gt = GT(df).fmt_fraction(columns="x", accuracy=4, simplify=False)
     x = _get_column_of_values(gt, column_name="x", context="html")
     assert x == ["2/4", "1/4"]
+
+
+@pytest.mark.parametrize(
+    "value,accuracy,expected",
+    [
+        (0.0147, 100, "1/100"),
+        (2.5646, 100, "2 56/100"),
+        (0.03149, 16, "1/16"),
+        (0.03124, 16, "0"),
+        (0.1234, 10000, "1234/10000"),
+        (0.0004, 10000, "4/10000"),
+        (0.9996, 10000, "9996/10000"),
+        # Halves are still rounded up, also if they are stored as a slightly smaller number
+        (0.145, 100, "15/100"),
+        (2.675, 100, "2 68/100"),
+    ],
+)
+def test_fmt_fraction_fixed_denominator_closest(value: float, accuracy: int, expected: str):
+    gt = GT(pd.DataFrame({"x": [value]})).fmt_fraction(
+        columns="x", accuracy=accuracy, simplify=False
+    )
+    assert _get_column_of_values(gt, "x", "html") == [expected]
 
 
 def test_fmt_fraction_diagonal_html():
@@ -6567,3 +6611,14 @@ def test_fmt_image_empty_reference(val: str, srcs: list[str]):
     html = GT(pl.DataFrame({"x": [val]})).fmt_image("x").as_raw_html()
 
     assert re.findall(r'<img src="([^"]*)"', html) == srcs
+
+
+@pytest.mark.parametrize(
+    "val, n_icons",
+    [("", 0), (" ", 0), ("star,", 1), ("star,,heart", 2), (",star", 1)],
+)
+def test_fmt_icon_empty_name(val: str, n_icons: int):
+    # An empty string, such as the one after a trailing comma, isn't an icon
+    html = GT(pl.DataFrame({"x": [val]})).fmt_icon("x").as_raw_html()
+
+    assert html.count("<svg") == n_icons

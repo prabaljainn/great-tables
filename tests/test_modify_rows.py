@@ -648,6 +648,20 @@ def test_summary_stub_loc_groups_as_list():
     assert "font-weight: bold;" in html
 
 
+@pytest.mark.parametrize("method", ["summary_rows", "grand_summary_rows"])
+def test_summary_rows_same_label_keeps_other_columns(method: str):
+    df = pl.DataFrame({"g": ["a", "a"], "x": [1000, 2000], "y": [3, 4]})
+    gt = GT(df, groupname_col="g")
+
+    gt = getattr(gt, method)(fns={"Total": pl.col("x").sum()}, fmt=vals.fmt_integer)
+    gt = getattr(gt, method)(fns={"Total": pl.col("y").sum()})
+    html = render_only_body(gt)
+
+    assert ">3,000</td>" in html
+    assert ">7</td>" in html
+    assert "3,000" in gt.as_latex()
+
+
 def test_summary_styles_reach_only_their_groups(frame_constructor: DataFrameConstructor):
     df = frame_constructor(
         {"group": ["A", "A", "B", "B"], "row": ["r1", "r2", "r3", "r4"], "x": [1, 2, 3, 4]}
@@ -674,15 +688,16 @@ def test_summary_styles_reach_only_their_groups(frame_constructor: DataFrameCons
     assert "color: red;" not in summary_b and "font-weight: bold;" in summary_b
 
 
-@pytest.mark.parametrize("method", ["summary_rows", "grand_summary_rows"])
-def test_summary_rows_same_label_keeps_other_columns(method: str):
-    df = pl.DataFrame({"g": ["a", "a"], "x": [1000, 2000], "y": [3, 4]})
-    gt = GT(df, groupname_col="g")
+def test_summary_rows_single_group_name():
+    # A lone string names one group, rather than being read letter by letter
+    df = pl.DataFrame({"g": ["Ford", "Audi"], "x": [1, 2]})
+    gt = GT(df, groupname_col="g").summary_rows(fns={"Total": pl.col("x").sum()}, groups="Ford")
 
-    gt = getattr(gt, method)(fns={"Total": pl.col("x").sum()}, fmt=vals.fmt_integer)
-    gt = getattr(gt, method)(fns={"Total": pl.col("y").sum()})
-    html = render_only_body(gt)
+    assert list(gt._summary_rows._d) == ["Ford"]
 
-    assert ">3,000</td>" in html
-    assert ">7</td>" in html
-    assert "3,000" in gt.as_latex()
+
+def test_row_group_order_single_group_name():
+    df = pl.DataFrame({"g": ["Ford", "Audi"], "x": [1, 2]})
+    gt = GT(df, groupname_col="g").row_group_order("Audi")
+
+    assert gt._stub.group_ids == ["Audi", "Ford"]
